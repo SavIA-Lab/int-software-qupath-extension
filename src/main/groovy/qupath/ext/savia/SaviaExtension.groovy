@@ -51,8 +51,12 @@ class SaviaExtension implements QuPathExtension {
         grid.add(validation, 1, 3); controls.add(validation)
         grid.add(permissions, 1, 4); controls.add(permissions)
         add(5, 'GID para chgrp', gid)
+        def classSource = new ComboBox<String>()
+        classSource.items.addAll('Clases del proyecto', 'Papanicolaou (SavIA)')
+        classSource.selectionModel.selectFirst()
+        add(6, 'Clases para exportar', classSource)
         def importClasses = new Button('Agregar clases SavIA al proyecto')
-        grid.add(importClasses, 1, 6); controls.add(importClasses)
+        grid.add(importClasses, 1, 7); controls.add(importClasses)
         def margin = new Label('El desplazamiento máximo es tamaño del parche menos tamaño del contenido, por eje.')
         margin.wrapText = true
         def logs = new TextArea(); logs.editable = false; logs.prefRowCount = 12
@@ -82,6 +86,10 @@ class SaviaExtension implements QuPathExtension {
                     patchSize: Integer.parseInt(size.text.trim()), groupingDistance: Integer.parseInt(distance.text.trim()),
                     validationEnabled: validation.selected,
                     posixPermissions: permissions.selected, groupId: gid.text.trim())
+                if (classSource.selectionModel.selectedIndex == 0) {
+                    def projectClasses = qupath.project?.getPathClasses() ?: qupath.availablePathClasses
+                    config.projectClassNames = projectClasses.collect { it?.toString()?.trim() }.findAll { it }
+                }
                 config.validate()
                 def annotations = new ArrayList(imageData.hierarchy.annotationObjects)
                 if (!annotations) throw new IllegalArgumentException('La imagen no contiene anotaciones')

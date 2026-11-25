@@ -11,14 +11,14 @@ Requisitos: JDK 25, acceso a los repositorios Maven en la primera compilación.
 ./gradlew clean build
 ```
 
-JAR instalable: `build/libs/qupath-extension-savia-0.2.0.jar`.
+JAR instalable: `build/libs/qupath-extension-savia-0.3.0.jar`.
 No instalar los JAR `sources` o `javadoc`. Las dependencias de QuPath, Groovy e ImageJ
 las aporta QuPath 0.7.0; no se incluyen copias de ellas en el artefacto.
 
 ## Instalación y uso
 
 1. Cerrar QuPath y sustituir el JAR anterior de SavIA en la carpeta de extensiones
-   por `qupath-extension-savia-0.2.0.jar`; no conservar ambas versiones instaladas.
+   por `qupath-extension-savia-0.3.0.jar`; no conservar ambas versiones instaladas.
    También puede instalarse arrastrando el JAR sobre QuPath. Reiniciar para cargar la nueva versión.
 2. Abrir la imagen con sus anotaciones.
 3. Abrir **Extensions > SavIA > Exportar parches YOLO…**.
@@ -30,6 +30,24 @@ las aporta QuPath 0.7.0; no se incluyen copias de ellas en el artefacto.
    Python, OpenCV, NumPy ni un script externo.
 7. Opcionalmente activar permisos POSIX 770 e introducir un GID numérico para `chgrp`.
 8. Pulsar **Exportar**. Mantener abierta y sin editar la imagen mientras se exporta.
+
+## Clases para exportar
+
+- **Clases del proyecto** usa las clases definidas en QuPath y las clases que
+  tengan asignadas las anotaciones de la imagen. Crea o edita las clases con
+  las herramientas de QuPath y asígnalas antes de exportar. SavIA informa
+  cuántas anotaciones sin clase omite.
+- **Papanicolaou (SavIA)** usa las 34 clases predefinidas y conserva sus
+  IDs y carpetas de salida de la versión 0.2.0. El botón de importación
+  sigue disponible para agregar ese catálogo al proyecto.
+
+Para clases del proyecto, selecciona una carpeta vacía en la primera
+exportación. SavIA guarda `classes.properties` en su raíz con una entrada por
+ID YOLO. Los IDs existentes se conservan entre imágenes, y las clases nuevas
+se agregan al final. Los parches se guardan en carpetas como `Tumor--2`. SavIA sustituye
+los caracteres que no se pueden usar en rutas y conserva las carpetas
+`class-<id>` existentes al continuar una exportación.
+Conserva el mapa junto al dataset y usa una carpeta distinta para cada modo.
 
 ## Importar clases al proyecto
 
@@ -62,8 +80,8 @@ la dimensión del contenido, ambos incluidos. Un contenido que ocupa todo el eje
 no tiene desplazamiento en ese eje. La distancia de agrupación es independiente.
 
 Resultados: `<salida>/<clase>/<imagen>/{images,labels,validation}` y
-`<salida>/_registros/`. Se exporta únicamente la imagen activa, con las 34 clases
-del script original y sus mismos identificadores. No se modifican las anotaciones.
+`<salida>/_registros/`. Se exporta únicamente la imagen activa. En el modo Papanicolaou se conservan
+las 34 clases y los identificadores del script original. No se modifican las anotaciones.
 
 ## Fidelidad y límites conocidos
 

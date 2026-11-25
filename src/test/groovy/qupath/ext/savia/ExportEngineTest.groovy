@@ -30,9 +30,9 @@ class ExportEngineTest {
             assertEquals(0, ExportEngine.randomOffset(random, size, size))
         }
     }
-    def context(List requests) {
+    def context(List requests, String imageName = 'sample.svs') {
         def server = new Expando()
-        server.getMetadata = { -> new Expando(getName: { -> 'sample.svs' }) }
+        server.getMetadata = { -> new Expando(getName: { -> imageName }) }
         server.getPath = { -> 'synthetic' }
         server.readRegion = { request ->
             requests.add(request)
@@ -84,6 +84,53 @@ class ExportEngineTest {
         assertThrows(java.util.concurrent.CancellationException) {
             new ExportEngine().run(context(requests), [annotation(200)], config, {}, {true})
         }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test void projectClassesKeepTheirIdsAcrossImagesAndAppendNewClasses() {
+        def requests = []
+        def messages = []
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 128,
+                projectClassNames: ['Tumor', 'Estroma'])
+        def unclassified = PathObjects.createAnnotationObject(
+                ROIs.createRectangleROI(300, 100, 20, 20, ImagePlane.getDefaultPlane()))
+        def engine = new ExportEngine()
+        engine.run(context(requests), [annotation(300, 100, 20, 'Tumor'), unclassified],
+                config, { messages.add(it.toString()) })
+        assertTrue(messages.any { it.contains('1 anotación(es) sin clase') })
+        assertTrue(new File(directory, 'Tumor--1/sample/validation').listFiles().first().length() > 0)
+        assertTrue(new File(directory, 'Tumor--1/sample/labels').listFiles().first().text.startsWith('1 '))
+
+        config.projectClassNames = ['Tumor']
+        engine.run(context(requests, 'second.svs'), [annotation(300, 100, 20, 'Tumor'),
+                annotation(500, 100, 20, 'Adenóma: Grado II')], config, {})
+        assertTrue(new File(directory, 'Tumor--1/second/labels').listFiles().first().text.startsWith('1 '))
+        assertTrue(new File(directory, 'Adenóma- Grado II--2/second/labels').listFiles().first().text.startsWith('2 '))
+        def names = new Properties()
+        new File(directory, DatasetClasses.MAP_FILENAME).withReader('UTF-8') { names.load(it) }
+        assertEquals(['0': 'Estroma', '1': 'Tumor', '2': 'Adenóma: Grado II'], names)
+        assertEquals(3, requests.size())
+        assertThrows(IllegalArgumentException) {
+            engine.run(context(requests), [annotation(300)], new ExportConfig(outputDirectory: directory), {})
+        }
+    }
+
+    @Test void projectFolderNamesHandleSeparatorsAndKeepExistingFolders() {
+        assertEquals('Tumor-Estroma--1', DatasetClasses.folderName(directory, 'Tumor/Estroma', 1))
+        assertEquals('Tumor-Estroma--2', DatasetClasses.folderName(directory, 'Tumor:Estroma', 2))
+        assertEquals('clase--3', DatasetClasses.folderName(directory, '../', 3))
+        new File(directory, 'class-1').mkdir()
+        assertEquals('class-1', DatasetClasses.folderName(directory, 'Tumor/Estroma', 1))
+    }
+
+    @Test void rejectsProjectClassesWhenExistingDatasetHasNoClassMap() {
+        def requests = []
+        new File(directory, '_registros').mkdir()
+        def config = new ExportConfig(outputDirectory: directory, projectClassNames: ['Tumor'])
+        assertThrows(IllegalArgumentException) {
+            new ExportEngine().run(context(requests), [annotation(300, 100, 20, 'Tumor')], config, {})
+        }
+        assertFalse(new File(directory, DatasetClasses.MAP_FILENAME).exists())
         assertTrue(requests.isEmpty())
     }
 

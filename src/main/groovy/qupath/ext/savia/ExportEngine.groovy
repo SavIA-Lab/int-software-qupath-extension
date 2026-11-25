@@ -57,13 +57,23 @@ static def agruparAnotaciones(anotaciones, distanciaMax) {
         applyPermissions(destination, config)
         log.call("🧪 Validación guardada: ${destination.name} (${boxes} cajas)")
     }
-    def run(imageData, List sourceAnnotations, ExportConfig config, Closure log, Closure cancelled = { false }, Random random = new Random()) {
+    static synchronized def run(imageData, List sourceAnnotations, ExportConfig config, Closure log, Closure cancelled = { false }, Random random = new Random()) {
         config.validate()
         def baseDatasetDir = config.outputDirectory.path
         int patchSize = config.patchSize
         int agrupacionMaxDist = config.groupingDistance
         Random rand = random
-        def classMap = ClassCatalog.YOLO_IDS
+        checkCancelled(cancelled)
+        def annotationClasses = sourceAnnotations.collect { it.pathClass?.toString()?.trim() }
+        int unclassified = annotationClasses.count { !it }
+        if (unclassified)
+            log.call("Se omiten ${unclassified} anotación(es) sin clase.")
+        def classMap = DatasetClasses.resolve(config, annotationClasses.findAll { it })
+        if (config.projectClassNames == null) {
+            int outsideCatalog = annotationClasses.count { it && !classMap.containsKey(it) }
+            if (outsideCatalog)
+                log.call("Se omiten ${outsideCatalog} anotación(es) fuera del catálogo de Papanicolaou.")
+        }
 
         def baseDirFile = new File(baseDatasetDir)
         if (!baseDirFile.exists()) {
@@ -143,7 +153,9 @@ static def agruparAnotaciones(anotaciones, distanciaMax) {
             checkCancelled(cancelled)
             def clase = grupo[0].getPathClass().toString().trim()
             def classId = classMap[clase]
-            def classDir = buildFilePath(baseDatasetDir, clase)
+            String classFolder = config.projectClassNames == null ? clase :
+                    DatasetClasses.folderName(config.outputDirectory, clase, classId)
+            def classDir = buildFilePath(baseDatasetDir, classFolder)
             def indivDir = buildFilePath(classDir, imageName)
             def outputImagesDir = buildFilePath(indivDir, "images")
             def outputLabelsDir = buildFilePath(indivDir, "labels")

@@ -7,6 +7,8 @@ class ExportConfig {
     boolean validationEnabled = true
     boolean posixPermissions = false
     String groupId = ''
+    // Null selects the fixed Papanicolaou catalog.
+    List<String> projectClassNames
     void validate() {
         if (patchSize <= 0 || patchSize == Integer.MAX_VALUE) throw new IllegalArgumentException('Tamaño de parche inválido')
         if (groupingDistance < 0) throw new IllegalArgumentException('La distancia no puede ser negativa')
