@@ -1,0 +1,137 @@
+package qupath.ext.savia
+
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import qupath.lib.objects.PathObjects
+import qupath.lib.objects.classes.PathClass
+import qupath.lib.roi.ROIs
+import qupath.lib.regions.ImagePlane
+import java.awt.image.BufferedImage
+import static org.junit.jupiter.api.Assertions.*
+
+class ExportEngineTest {
+    @TempDir File directory
+    def annotation(double x, double y = 100, double width = 20, String name = 'BS_UNC') {
+        PathObjects.createAnnotationObject(ROIs.createRectangleROI(x, y, width, 20, ImagePlane.getDefaultPlane()), PathClass.fromString(name))
+    }
+    @Test void groupingIsSeedBasedAndClassSpecific() {
+        def a = annotation(100); def b = annotation(150); def c = annotation(200)
+        def other = annotation(100, 100, 20, 'PBS_UNC')
+        assertEquals([[a,b],[c],[other]], ExportEngine.agruparAnotaciones([a,b,c,other], 50))
+        assertEquals([[b,a,c],[other]], ExportEngine.agruparAnotaciones([b,a,c,other], 50))
+    }
+    @Test void randomMarginAdaptsToPatchSize() {
+        [64, 128, 640, 1024].each { size ->
+            def random = new Random(42)
+            1000.times {
+                int offset = ExportEngine.randomOffset(random, size, 20)
+                assertTrue(offset >= 0 && offset <= size - 20)
+            }
+            assertEquals(0, ExportEngine.randomOffset(random, size, size))
+        }
+    }
+    def context(List requests) {
+        def server = new Expando()
+        server.getMetadata = { -> new Expando(getName: { -> 'sample.svs' }) }
+        server.getPath = { -> 'synthetic' }
+        server.readRegion = { request ->
+            requests.add(request)
+            new BufferedImage(request.width, request.height, BufferedImage.TYPE_INT_RGB)
+        }
+        new Expando(getServer: { -> server })
+    }
+    @Test void exportsYoloAndSkipsProcessedIdsThenRebuildsForNewSize() {
+        def requests = []
+        def image = context(requests)
+        def a = annotation(300); def b = annotation(330)
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 128, groupingDistance: 50, validationEnabled: false)
+        def engine = new ExportEngine()
+        def result = engine.run(image, [a,b], config, {}, {false}, new Random(7))
+        assertEquals(1, result.grouped)
+        assertEquals(1, requests.size())
+        def request = requests[0]
+        assertEquals(128, request.width)
+        def labels = new File(directory, 'BS_UNC/sample/labels').listFiles().first().readLines()
+        assertEquals(2, labels.size())
+        [a,b].eachWithIndex { object, index ->
+            def values = labels[index].split(' ')
+            assertEquals('0', values[0])
+            assertEquals((object.ROI.boundsX - request.x + 10)/128, values[1].toDouble(), 1e-12)
+            assertEquals((object.ROI.boundsY - request.y + 10)/128, values[2].toDouble(), 1e-12)
+            assertEquals(20/128d, values[3].toDouble(), 1e-12)
+        }
+        assertTrue(new File(directory, 'BS_UNC/sample/images').listFiles().first().length() > 0)
+        engine.run(image, [a,b], config, {}, {false}, new Random(7))
+        assertEquals(1, requests.size())
+        config.patchSize = 256
+        engine.run(image, [a,b], config, {}, {false}, new Random(7))
+        assertEquals(2, requests.size())
+        assertEquals(256, requests.last().width)
+    }
+    @Test void oversizedGroupsFallBackAndOversizedAnnotationsAreSkipped() {
+        def requests = []
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 64, groupingDistance: 500, validationEnabled: false)
+        def result = new ExportEngine().run(context(requests), [annotation(200), annotation(400), annotation(600,100,100)], config, {}, {false}, new Random(7))
+        assertEquals(2, result.individual)
+        assertEquals(0, result.grouped)
+        assertEquals(2, requests.size())
+    }
+    @Test void invalidConfigurationAndCancellationStopBeforeImageExport() {
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 0, validationEnabled: false)
+        assertThrows(IllegalArgumentException) { config.validate() }
+        config.patchSize = 64
+        def requests = []
+        assertThrows(java.util.concurrent.CancellationException) {
+            new ExportEngine().run(context(requests), [annotation(200)], config, {}, {true})
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test void matchesOriginalScriptWithControlledRandomness() {
+        def referenceDir = new File(directory, 'reference'); referenceDir.mkdir()
+        def extensionDir = new File(directory, 'extension'); extensionDir.mkdir()
+        def annotations = [annotation(300), annotation(330), annotation(600, 100, 20, 'PBS_UNC')]
+        def requestsOriginal = []; def requestsExtension = []
+        def script = getClass().getResource('/reference/original.groovy').text
+        // Only the test's in-memory copy is adapted: paths, seed and external side effects.
+        script = script.replaceAll('(?m)^def baseDatasetDir = .*$', 'def baseDatasetDir = testOutput')
+        script = script.replace('int patchSize = 640', 'int patchSize = 128')
+        script = script.replace('int agrupacionMaxDist = 400', 'int agrupacionMaxDist = 50')
+        script = script.replace('Random rand = new Random()', 'Random rand = new Random(7)')
+        script = script.replaceAll('(?m)^\\s*"(?:chgrp|chmod) .*?execute\\(\\)\\.waitFor\\(\\)\\s*$', '')
+        script = script.replaceAll('(?s)def val = \\[pythonExecutable.*?if \\(error\\) println\\("🚨 STDERROR:.*?\\)', '')
+        def binding = new Binding([
+            testOutput: referenceDir.path,
+            getCurrentImageData: { -> context(requestsOriginal) },
+            getAnnotationObjects: { -> annotations },
+            buildFilePath: { Object... parts -> ExportEngine.buildFilePath(*parts) },
+            mkdirs: { path -> ExportEngine.mkdirs(path) },
+            out: new PrintWriter(new StringWriter())
+        ])
+        new GroovyShell(getClass().classLoader, binding).evaluate(script)
+        new ExportEngine().run(context(requestsExtension), annotations,
+            new ExportConfig(outputDirectory: extensionDir, patchSize: 128, groupingDistance: 50, validationEnabled: false),
+            {}, {false}, new Random(7))
+        assertEquals(requestsOriginal.collect { [it.x,it.y,it.width,it.height] }, requestsExtension.collect { [it.x,it.y,it.width,it.height] })
+        def expected = [:]; def actual = [:]
+        referenceDir.eachFileRecurse { if (it.isFile() && !it.name.endsWith('.properties')) expected[referenceDir.toPath().relativize(it.toPath()).toString()] = it.bytes.toList() }
+        extensionDir.eachFileRecurse { if (it.isFile() && !it.name.endsWith('.properties')) actual[extensionDir.toPath().relativize(it.toPath()).toString()] = it.bytes.toList() }
+        assertEquals(expected, actual)
+    }
+
+    @Test void generatesValidationImagesWithoutPythonForGroupedAndFallbackPatches() {
+        def requests = []
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 128, groupingDistance: 50)
+        config.validate()
+        def annotations = [annotation(300), annotation(330), annotation(500, 100, 20, 'PBS_UNC')]
+        new ExportEngine().run(context(requests), annotations, config, {}, {false}, new Random(7))
+        def validationImages = []
+        directory.eachFileRecurse { if (it.isFile() && it.parentFile.name == 'validation') validationImages.add(it) }
+        assertEquals(2, validationImages.size())
+        validationImages.each { assertNotNull(javax.imageio.ImageIO.read(it)) }
+        def second = new File(directory, 'fallback'); second.mkdir()
+        config.outputDirectory = second; config.patchSize = 64; config.groupingDistance = 500
+        new ExportEngine().run(context([]), [annotation(300), annotation(500)], config, {}, {false}, new Random(7))
+        assertEquals(2, new File(second, 'BS_UNC/sample/validation').listFiles().length)
+    }
+}
