@@ -11,25 +11,33 @@ Requisitos: JDK 25, acceso a los repositorios Maven en la primera compilación.
 ./gradlew clean build
 ```
 
-JAR instalable: `build/libs/qupath-extension-savia-0.3.0.jar`.
+JAR instalable: `build/libs/qupath-extension-savia-0.4.0.jar`.
 No instalar los JAR `sources` o `javadoc`. Las dependencias de QuPath, Groovy e ImageJ
 las aporta QuPath 0.7.0; no se incluyen copias de ellas en el artefacto.
 
 ## Instalación y uso
 
 1. Cerrar QuPath y sustituir el JAR anterior de SavIA en la carpeta de extensiones
-   por `qupath-extension-savia-0.3.0.jar`; no conservar ambas versiones instaladas.
+   por `qupath-extension-savia-0.4.0.jar`; no conservar ambas versiones instaladas.
    También puede instalarse arrastrando el JAR sobre QuPath. Reiniciar para cargar la nueva versión.
 2. Abrir la imagen con sus anotaciones.
 3. Abrir **Extensions > SavIA > Exportar parches YOLO…**.
 4. Seleccionar una carpeta existente con permisos de escritura.
-5. Introducir el tamaño cuadrado del parche en píxeles (valor inicial 640) y la
-   distancia máxima de agrupación (valor inicial 400).
+5. Elegir un tamaño cuadrado de parche. El valor inicial es 640 px. Activa
+   **Tamaño personalizado** para introducir otro valor.
 6. Mantener activado **Generar imágenes de validación** para crear copias con
    cajas verdes e identificadores de clase. La generación es interna: no necesita
    Python, OpenCV, NumPy ni un script externo.
-7. Opcionalmente activar permisos POSIX 770 e introducir un GID numérico para `chgrp`.
-8. Pulsar **Exportar**. Mantener abierta y sin editar la imagen mientras se exporta.
+7. Pulsar **Exportar**. Mantener abierta y sin editar la imagen mientras se exporta.
+
+## Calculadora opcional de tamaño
+
+La calculadora precarga la magnificación de los metadatos de la imagen activa
+si QuPath dispone de ella. Se puede editar o introducir manualmente. Indica
+el tamaño de entrada del encoder en píxeles y su magnificación esperada.
+El tamaño recomendado se calcula como tamaño del encoder × magnificación de la
+imagen ÷ magnificación del encoder, redondeado al entero más cercano. Pulsa
+**Usar tamaño recomendado** para aplicarlo a la exportación.
 
 ## Clases para exportar
 
@@ -77,7 +85,8 @@ seleccionar otra carpeta de salida.
 
 El desplazamiento aleatorio por eje está entre cero y el tamaño del parche menos
 la dimensión del contenido, ambos incluidos. Un contenido que ocupa todo el eje
-no tiene desplazamiento en ese eje. La distancia de agrupación es independiente.
+no tiene desplazamiento en ese eje. SavIA calcula la distancia de agrupación
+como el 62 % del tamaño del parche, redondeado hacia arriba.
 
 Resultados: `<salida>/<clase>/<imagen>/{images,labels,validation}` y
 `<salida>/_registros/`. Se exporta únicamente la imagen activa. En el modo Papanicolaou se conservan
@@ -99,8 +108,8 @@ las 34 clases y los identificadores del script original. No se modifican las ano
   registro visible. Una etiqueta fallida puede quedar registrada como procesada.
 - Cancelar conserva los archivos ya escritos; no revierte la exportación. La comprobación
   de cancelación ocurre entre parches y entre las etiquetas de la validación.
-- Las rutas se eligen en la interfaz, sin rutas absolutas preconfiguradas. Los permisos
-  POSIX son optativos para permitir el uso en otros sistemas. Un fallo de la validación
+- Las rutas se eligen en la interfaz. El sistema asigna permisos y grupo.
+  Un fallo de la validación
   interrumpe la ejecución con un error explícito y conserva lo ya escrito.
 - Los scripts auxiliares de mantenimiento/snapshots no forman parte de esta versión.
 

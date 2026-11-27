@@ -26,13 +26,17 @@ class SaviaExtension implements QuPathExtension {
     }
     private void open(QuPathGUI qupath) {
         if (stage) { stage.show(); stage.toFront(); return }
-        stage = new Stage(); stage.initOwner(qupath.stage); stage.title = name
+        def dialog = new Stage(); dialog.initOwner(qupath.stage); dialog.title = name
         def output = new TextField(); output.editable = false
-        def size = new TextField('640')
-        def distance = new TextField('400')
+        def size = new ComboBox<Integer>()
+        size.items.setAll([224, 256, 448, 512, 640, 1024])
+        size.value = 640
+        def custom = new CheckBox('Tamaño personalizado')
+        def manualSize = new TextField()
+        manualSize.promptText = 'Píxeles'
+        size.disableProperty().bind(custom.selectedProperty())
+        manualSize.disableProperty().bind(custom.selectedProperty().not())
         def validation = new CheckBox('Generar imágenes de validación'); validation.selected = true
-        def permissions = new CheckBox('Aplicar permisos POSIX 770')
-        def gid = new TextField(); gid.promptText = 'Opcional; grupo numérico'
         def grid = new GridPane(hgap: 10, vgap: 10)
         def controls = []
         def add = { int row, String label, Control control ->
@@ -42,21 +46,74 @@ class SaviaExtension implements QuPathExtension {
         add(0, 'Carpeta de salida', output)
         def chooseOutput = new Button('Seleccionar…')
         chooseOutput.setOnAction {
-            def folder = new DirectoryChooser(title: 'Seleccionar carpeta del dataset').showDialog(stage)
+            def folder = new DirectoryChooser(title: 'Seleccionar carpeta del dataset').showDialog(dialog)
             if (folder) output.text = folder.absolutePath
         }
         grid.add(chooseOutput, 2, 0); controls.add(chooseOutput)
-        add(1, 'Tamaño del parche (px)', size)
-        add(2, 'Distancia de agrupación (px)', distance)
+        def imageMagnification = new TextField()
+        imageMagnification.promptText = 'Magnificación (×)'
+        def encoderSize = new TextField()
+        def encoderMagnification = new TextField()
+        def recommendation = new Label()
+        def useRecommendation = new Button('Usar tamaño recomendado')
+        useRecommendation.disable = true
+        Integer recommendedSize = null
+        def updateRecommendation = {
+            recommendedSize = null
+            recommendation.text = ''
+            if ([imageMagnification, encoderSize, encoderMagnification].every { it.text.trim() }) {
+                try {
+                    recommendedSize = ExportConfig.recommendedPatchSize(
+                            Integer.parseInt(encoderSize.text.trim()),
+                            new BigDecimal(imageMagnification.text.trim().replace(',', '.')),
+                            new BigDecimal(encoderMagnification.text.trim().replace(',', '.')))
+                    recommendation.text = "${recommendedSize} px"
+                } catch (NumberFormatException ignored) {
+                    recommendation.text = 'Introduce números válidos y un tamaño de encoder entero.'
+                } catch (IllegalArgumentException error) {
+                    recommendation.text = error.message
+                }
+            }
+            useRecommendation.disable = recommendedSize == null
+        }
+        [imageMagnification, encoderSize, encoderMagnification].each { field ->
+            field.textProperty().addListener { _, oldValue, newValue -> updateRecommendation() }
+        }
+        def loadMagnification = { imageData ->
+            double magnification = imageData?.server?.metadata?.magnification ?: Double.NaN
+            imageMagnification.text = Double.isFinite(magnification) && magnification > 0 ?
+                    BigDecimal.valueOf(magnification).stripTrailingZeros().toPlainString() : ''
+        }
+        loadMagnification(qupath.imageData)
+        qupath.imageDataProperty().addListener { _, oldImage, newImage -> loadMagnification(newImage) }
+        useRecommendation.setOnAction {
+            if (size.items.contains(recommendedSize)) {
+                size.value = recommendedSize
+                custom.selected = false
+            } else {
+                manualSize.text = recommendedSize.toString()
+                custom.selected = true
+            }
+        }
+        def calculatorFields = new GridPane(hgap: 10, vgap: 8)
+        calculatorFields.addRow(0, new Label('Magnificación de la imagen (×)'), imageMagnification)
+        calculatorFields.addRow(1, new Label('Tamaño de entrada del encoder (px)'), encoderSize)
+        calculatorFields.addRow(2, new Label('Magnificación del encoder (×)'), encoderMagnification)
+        calculatorFields.addRow(3, recommendation, useRecommendation)
+        def calculator = new TitledPane('Calculadora de tamaño recomendado (opcional)', calculatorFields)
+        calculator.expanded = false
+        grid.add(calculator, 0, 1, 3, 1); controls.add(calculator)
+
+        def sizeControls = new VBox(6, size, custom, manualSize)
+        grid.add(new Label('Tamaño del parche (px)'), 0, 2)
+        grid.add(sizeControls, 1, 2); controls.add(sizeControls)
         grid.add(validation, 1, 3); controls.add(validation)
-        grid.add(permissions, 1, 4); controls.add(permissions)
-        add(5, 'GID para chgrp', gid)
         def classSource = new ComboBox<String>()
         classSource.items.addAll('Clases del proyecto', 'Papanicolaou (SavIA)')
         classSource.selectionModel.selectFirst()
-        add(6, 'Clases para exportar', classSource)
+        add(4, 'Clases para exportar', classSource)
         def importClasses = new Button('Agregar clases SavIA al proyecto')
-        grid.add(importClasses, 1, 7); controls.add(importClasses)
+        grid.add(importClasses, 1, 5); controls.add(importClasses)
         def margin = new Label('El desplazamiento máximo es tamaño del parche menos tamaño del contenido, por eje.')
         margin.wrapText = true
         def logs = new TextArea(); logs.editable = false; logs.prefRowCount = 12
@@ -83,9 +140,8 @@ class SaviaExtension implements QuPathExtension {
                 def imageData = qupath.imageData
                 if (!imageData) throw new IllegalArgumentException('Abra una imagen antes de exportar')
                 def config = new ExportConfig(outputDirectory: output.text ? new File(output.text) : null,
-                    patchSize: Integer.parseInt(size.text.trim()), groupingDistance: Integer.parseInt(distance.text.trim()),
-                    validationEnabled: validation.selected,
-                    posixPermissions: permissions.selected, groupId: gid.text.trim())
+                    patchSize: custom.selected ? Integer.parseInt(manualSize.text.trim()) : size.value,
+                    validationEnabled: validation.selected)
                 if (classSource.selectionModel.selectedIndex == 0) {
                     def projectClasses = qupath.project?.getPathClasses() ?: qupath.availablePathClasses
                     config.projectClassNames = projectClasses.collect { it?.toString()?.trim() }.findAll { it }
@@ -118,11 +174,13 @@ class SaviaExtension implements QuPathExtension {
                 new Alert(Alert.AlertType.ERROR, error.message ?: error.toString(), ButtonType.OK).showAndWait()
             }
         }
-        stage.setOnCloseRequest { event ->
+        dialog.setOnCloseRequest { event ->
             if (busy.get()) { event.consume(); status.text = 'Cancele la exportación antes de cerrar esta ventana.' }
         }
         def box = new VBox(12, grid, margin, new HBox(10, run, cancel, progress), status, logs)
         box.padding = new Insets(16); VBox.setVgrow(logs, Priority.ALWAYS)
-        stage.scene = new Scene(box, 830, 650); stage.show()
+        dialog.scene = new Scene(box, 830, 650)
+        dialog.show()
+        stage = dialog
     }
 }

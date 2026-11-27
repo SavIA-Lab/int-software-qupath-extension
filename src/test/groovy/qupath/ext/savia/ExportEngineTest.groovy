@@ -20,6 +20,15 @@ class ExportEngineTest {
         assertEquals([[a,b],[c],[other]], ExportEngine.agruparAnotaciones([a,b,c,other], 50))
         assertEquals([[b,a,c],[other]], ExportEngine.agruparAnotaciones([b,a,c,other], 50))
     }
+    @Test void calculatesGroupingDistanceAndRecommendedPatchSize() {
+        assertEquals(397, new ExportConfig(patchSize: 640).groupingDistance)
+        assertEquals(278, new ExportConfig(patchSize: 448).groupingDistance)
+        assertEquals(31, new ExportConfig(patchSize: 50).groupingDistance)
+        assertEquals(448, ExportConfig.recommendedPatchSize(224, 40.0G, 20.0G))
+        assertEquals(299, ExportConfig.recommendedPatchSize(224, 40.0G, 30.0G))
+        assertThrows(IllegalArgumentException) { ExportConfig.recommendedPatchSize(224, 40.0G, 0.0G) }
+    }
+
     @Test void randomMarginAdaptsToPatchSize() {
         [64, 128, 640, 1024].each { size ->
             def random = new Random(42)
@@ -44,7 +53,7 @@ class ExportEngineTest {
         def requests = []
         def image = context(requests)
         def a = annotation(300); def b = annotation(330)
-        def config = new ExportConfig(outputDirectory: directory, patchSize: 128, groupingDistance: 50, validationEnabled: false)
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 128, validationEnabled: false)
         def engine = new ExportEngine()
         def result = engine.run(image, [a,b], config, {}, {false}, new Random(7))
         assertEquals(1, result.grouped)
@@ -70,8 +79,8 @@ class ExportEngineTest {
     }
     @Test void oversizedGroupsFallBackAndOversizedAnnotationsAreSkipped() {
         def requests = []
-        def config = new ExportConfig(outputDirectory: directory, patchSize: 64, groupingDistance: 500, validationEnabled: false)
-        def result = new ExportEngine().run(context(requests), [annotation(200), annotation(400), annotation(600,100,100)], config, {}, {false}, new Random(7))
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 64, validationEnabled: false)
+        def result = new ExportEngine().run(context(requests), [annotation(200, 100, 40), annotation(230, 100, 40), annotation(600, 100, 100)], config, {}, {false}, new Random(7))
         assertEquals(2, result.individual)
         assertEquals(0, result.grouped)
         assertEquals(2, requests.size())
@@ -143,7 +152,7 @@ class ExportEngineTest {
         // Only the test's in-memory copy is adapted: paths, seed and external side effects.
         script = script.replaceAll('(?m)^def baseDatasetDir = .*$', 'def baseDatasetDir = testOutput')
         script = script.replace('int patchSize = 640', 'int patchSize = 128')
-        script = script.replace('int agrupacionMaxDist = 400', 'int agrupacionMaxDist = 50')
+        script = script.replace('int agrupacionMaxDist = 400', 'int agrupacionMaxDist = 80')
         script = script.replace('Random rand = new Random()', 'Random rand = new Random(7)')
         script = script.replaceAll('(?m)^\\s*"(?:chgrp|chmod) .*?execute\\(\\)\\.waitFor\\(\\)\\s*$', '')
         script = script.replaceAll('(?s)def val = \\[pythonExecutable.*?if \\(error\\) println\\("🚨 STDERROR:.*?\\)', '')
@@ -157,7 +166,7 @@ class ExportEngineTest {
         ])
         new GroovyShell(getClass().classLoader, binding).evaluate(script)
         new ExportEngine().run(context(requestsExtension), annotations,
-            new ExportConfig(outputDirectory: extensionDir, patchSize: 128, groupingDistance: 50, validationEnabled: false),
+            new ExportConfig(outputDirectory: extensionDir, patchSize: 128, validationEnabled: false),
             {}, {false}, new Random(7))
         assertEquals(requestsOriginal.collect { [it.x,it.y,it.width,it.height] }, requestsExtension.collect { [it.x,it.y,it.width,it.height] })
         def expected = [:]; def actual = [:]
@@ -168,7 +177,7 @@ class ExportEngineTest {
 
     @Test void generatesValidationImagesWithoutPythonForGroupedAndFallbackPatches() {
         def requests = []
-        def config = new ExportConfig(outputDirectory: directory, patchSize: 128, groupingDistance: 50)
+        def config = new ExportConfig(outputDirectory: directory, patchSize: 128)
         config.validate()
         def annotations = [annotation(300), annotation(330), annotation(500, 100, 20, 'PBS_UNC')]
         new ExportEngine().run(context(requests), annotations, config, {}, {false}, new Random(7))
@@ -177,8 +186,8 @@ class ExportEngineTest {
         assertEquals(2, validationImages.size())
         validationImages.each { assertNotNull(javax.imageio.ImageIO.read(it)) }
         def second = new File(directory, 'fallback'); second.mkdir()
-        config.outputDirectory = second; config.patchSize = 64; config.groupingDistance = 500
-        new ExportEngine().run(context([]), [annotation(300), annotation(500)], config, {}, {false}, new Random(7))
+        config.outputDirectory = second; config.patchSize = 64
+        new ExportEngine().run(context([]), [annotation(300, 100, 40), annotation(330, 100, 40)], config, {}, {false}, new Random(7))
         assertEquals(2, new File(second, 'BS_UNC/sample/validation').listFiles().length)
     }
 }

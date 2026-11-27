@@ -4,7 +4,6 @@ import ij.IJ
 import ij.ImagePlus
 import java.awt.geom.Rectangle2D
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.CancellationException
 
 /** Compiled adaptation of the original exporter. Order and numerical rules are preserved. */
@@ -41,20 +40,10 @@ static def agruparAnotaciones(anotaciones, distanciaMax) {
     static int randomOffset(Random random, int patchSize, int extent) {
         random.nextInt(Math.max(1, patchSize - extent + 1))
     }
-    static void applyPermissions(File file, ExportConfig config) {
-        if (!config.posixPermissions) return
-        Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString('rwxrwx---'))
-        if (config.groupId) {
-            def process = new ProcessBuilder('chgrp', config.groupId, file.path).redirectErrorStream(true).start()
-            def message = process.inputStream.text
-            if (process.waitFor() != 0) throw new IOException('chgrp: ' + message)
-        }
-    }
     static void validateOutput(ExportConfig config, String image, String labels, String output, Closure log, Closure cancelled) {
         if (!config.validationEnabled) return
         def destination = new File(output, new File(image).name)
         int boxes = ValidationRenderer.render(new File(image), new File(labels), destination, log, cancelled)
-        applyPermissions(destination, config)
         log.call("🧪 Validación guardada: ${destination.name} (${boxes} cajas)")
     }
     static synchronized def run(imageData, List sourceAnnotations, ExportConfig config, Closure log, Closure cancelled = { false }, Random random = new Random()) {
@@ -191,7 +180,6 @@ static def agruparAnotaciones(anotaciones, distanciaMax) {
                         def img = server.readRegion(regionIndiv)
                         def imp = new ImagePlus("", img)
                         IJ.save(imp, fpath)
-                        applyPermissions(new File(fpath), config)
                         log.call("🖼 Parche único guardado: ${fname}")
                     } catch (e) { log.call("❌ Error imagen única"); continue }
                     try {
@@ -200,7 +188,6 @@ static def agruparAnotaciones(anotaciones, distanciaMax) {
                         double wNorm = roi.getBoundsWidth() / patchSize
                         double hNorm = roi.getBoundsHeight() / patchSize
                         new File(lpath).text = "${classId} ${xNorm} ${yNorm} ${wNorm} ${hNorm}\n"
-                        applyPermissions(new File(lpath), config)
                         log.call("📄 Etiqueta única YOLO guardada: ${lpath}")
                     } catch (e) { log.call("❌ Error etiqueta única") }
 
@@ -226,7 +213,6 @@ static def agruparAnotaciones(anotaciones, distanciaMax) {
                 def img = server.readRegion(region)
                 def imp = new ImagePlus("", img)
                 IJ.save(imp, fpath)
-                applyPermissions(new File(fpath), config)
                 log.call("🖼 Parche grupal guardado: ${fname}")
             } catch (e) { log.call("❌ Error imagen multietiqueta"); continue }
 
@@ -243,7 +229,6 @@ static def agruparAnotaciones(anotaciones, distanciaMax) {
                         writer.writeLine("${classId} ${xNorm} ${yNorm} ${wNorm} ${hNorm}")
                     }
                 }
-                applyPermissions(new File(lpath), config)
                 log.call("📄 Etiqueta grupal YOLO guardada: ${lpath}")
             } catch (e) { log.call("❌ Error etiqueta multietiqueta") }
 

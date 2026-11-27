@@ -10,7 +10,7 @@ plugins {
 qupathExtension {
     name = "qupath-extension-savia"
     group = "io.github.qupath"
-    version = "0.3.0"
+    version = "0.4.0"
     description = "SavIA YOLO patch exporter"
     automaticModule = "io.github.qupath.extension.savia"
 }
