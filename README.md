@@ -6,7 +6,7 @@ SavIA turns annotations on an active whole-slide image (WSI) into JPEG patches a
 
 ## Project credits
 
-- **[Andrés Felipe Cardona-Mendoza](https://github.com/ThePibe)** designed the workflow and wrote the [original Groovy script](src/test/resources/reference/original.groovy) for patch extraction and YOLO label generation.
+- **[Andrés Felipe Cardona-Mendoza](https://github.com/ThePibe)** created & designed the workflow and wrote the [original Groovy script](src/test/resources/reference/original.groovy) for patch extraction and YOLO label generation.
 - **[Santiago Lugo](https://github.com/SantyLugo)** integrated the script into a native extension using the official QuPath template.
 
 **Scientific basis** · Cardona-Mendoza et al. describe the original prototype for generating and reviewing labeled patches from Pap smear slides in their [PACBB 2025 paper (Springer, 2026)](https://link.springer.com/chapter/10.1007/978-3-032-10634-6_1).
