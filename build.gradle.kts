@@ -10,8 +10,8 @@ plugins {
 qupathExtension {
     name = "qupath-extension-savia"
     group = "io.github.qupath"
-    version = "0.4.0"
-    description = "SavIA YOLO patch exporter"
+    version = "1.0.0"
+    description = "Export image patches and bounding-box labels for object detection. Labels are written in YOLO format."
     automaticModule = "io.github.qupath.extension.savia"
 }
 
